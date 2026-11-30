@@ -205,11 +205,23 @@ def measured_ews(identified, species):
     -------
     ews : dict
         {line name: (W, W_err)}, Angstrom, as `fit_cog` takes them.
+
+    Raises
+    ------
+    ValueError
+        If a line is identified in several features, e.g. one per velocity
+        component: select the rows of one system before calling.
     """
     ews = {}
     for row in identified:
-        if row["species"] == species:
-            ews[row["line"]] = (row["ew"], row["ew_err"])
+        if row["species"] != species:
+            continue
+        if row["line"] in ews:
+            raise ValueError(
+                f"{row['line']} is identified in several features; "
+                "keep the rows of one velocity component"
+            )
+        ews[row["line"]] = (row["ew"], row["ew_err"])
     return ews
 
 
