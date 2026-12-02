@@ -9,9 +9,11 @@ import pytest
 
 from spectral_diag.data_classes import Absorber, Line, Spectrum
 from spectral_diag.detect import FEATURE_COLUMNS, find_features
+from spectral_diag.detect.features import _line_windows
 from spectral_diag.detect.significance import (
     feature_windows,
     gaussian_kernel,
+    join_saturated_parts,
     matched_filter_significance,
     relative_signal,
     split_blends,
@@ -256,6 +258,23 @@ def test_centre_error_of_one_pixel_line_is_not_zero():
     assert len(features) == 1
     assert features["wave_err"][0] > 0
     np.testing.assert_allclose(features["wave"][0], spectrum.wave[ONE_PIXEL_LINE_INDEX])
+
+
+def test_one_pixel_windows_are_dropped():
+    # A one-pixel spike above the threshold, then a three-pixel feature
+    significance = np.array([0.0, 5.0, 0.0, 0.0, 2.0, 5.0, 2.0, 0.0])
+    unabsorbed_flux = np.ones_like(significance)
+    windows = _line_windows(significance, unabsorbed_flux, threshold=3.0)
+    assert windows == [slice(4, 7)]
+
+
+def test_cut_inside_a_black_core_is_joined():
+    parts = [slice(0, 3), slice(3, 6), slice(6, 9)]
+    normalised_flux = np.ones(9)
+    # Black at the first cut (saturated trough), recovered at the second
+    normalised_flux[3] = 0.0
+    normalised_flux[6] = 0.5
+    assert join_saturated_parts(parts, normalised_flux) == [slice(0, 6), slice(6, 9)]
 
 
 def test_broad_line_is_one_feature_with_its_ew():

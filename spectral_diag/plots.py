@@ -163,14 +163,26 @@ def plot_normalised(spectrum):
         Axes of the plot, so the caller can zoom or call ``plt.show()``.
     """
     fig, ax = plt.subplots(figsize=CONTINUUM_FIGSIZE)
+    _plot_normalised_flux(ax, spectrum)
+    ax.set_xlabel(WAVELENGTH_LABEL)
+    ax.legend(loc="lower right")
+    return fig, ax
+
+
+def _plot_normalised_flux(ax, spectrum):
+    """Draw a normalised flux and the continuum level 1 on `ax`.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+    spectrum : Spectrum
+        Normalised spectrum.
+    """
     ax.plot(
         spectrum.wave, spectrum.flux, color="k", linewidth=RAW_LINE_WIDTH, label="Flux"
     )
     ax.axhline(1, color="tab:blue", label="Continuum")
     ax.set_ylabel("Normalised flux")
-    ax.set_xlabel(WAVELENGTH_LABEL)
-    ax.legend(loc="lower right")
-    return fig, ax
 
 
 # --- Features -------------------------------------------------------------------------
@@ -223,6 +235,317 @@ def plot_features(spectrum, features):
     # Outside the axes: the features fill the plot, so no corner is free
     ax.legend(loc="center left", bbox_to_anchor=LEGEND_OUTSIDE_RIGHT)
     return fig, ax
+
+
+# --- Identified lines -----------------------------------------------------------------
+
+IDENTIFIED_WIDTH = 14
+# Includes ~1 inch for the rotated labels above each panel
+IDENTIFIED_PANEL_HEIGHT = 4.5
+# Enough to separate lines ~1 A apart over the identified range of COS G130M
+IDENTIFIED_PANEL_COUNT = 4
+# Margin added on each side of the identified range, as a fraction of its width
+IDENTIFIED_MARGIN_FRACTION = 0.05
+# No blue (continuum line of plot_normalised) and no grey (unidentified); ten
+# colors, as many as the species identified in 3C 273
+SPECIES_COLORS = (
+    "tab:orange",
+    "tab:green",
+    "tab:red",
+    "tab:purple",
+    "tab:brown",
+    "tab:pink",
+    "tab:olive",
+    "tab:cyan",
+    "black",
+    "goldenrod",
+)
+# Light grey: unidentified features are shown but should not draw the eye
+UNIDENTIFIED_COLOR = "0.6"
+# Ticks hang from the top of the axes (axes fractions) so they never hide the flux
+TICK_BOTTOM = 0.9
+# Labels above the axes, joined to their tick by a leader: a label moved aside
+# to make room for its neighbours still points to its line (axes fractions)
+LEADER_TOP = 1.06
+LABEL_HEIGHT = 1.07
+LABEL_FONT_SIZE = 12
+# Minimum distance between the centres of two rotated labels, in font sizes
+LABEL_SPACING = 1.3
+POINTS_PER_INCH = 72
+
+
+def plot_identified_lines(spectrum, identified, panel_count=IDENTIFIED_PANEL_COUNT):
+    """Plot a normalised spectrum in stacked panels, identified lines labelled.
+
+    Only the range from the first to the last identified line is shown, widened
+    by `IDENTIFIED_MARGIN_FRACTION` on each side, so that stretches without lines
+    are left out. It is split into `panel_count` equal wavelength ranges, one per
+    panel, so that the labels of close lines do not overlap.
+
+    Parameters
+    ----------
+    spectrum : Spectrum
+        Normalised spectrum, e.g. the output of ``continuum.normalise``.
+    identified : astropy.table.Table
+        Output of ``detect.identify``; uses ``wave``, ``species`` and ``line``.
+        Unidentified features (``species == ""``) get a grey tick and no label.
+    panel_count : int, optional
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Figure holding the plot.
+    axes : numpy.ndarray of matplotlib.axes.Axes
+        One per panel, blue to red.
+    """
+    figsize = (IDENTIFIED_WIDTH, IDENTIFIED_PANEL_HEIGHT * panel_count)
+    fig, axes = plt.subplots(panel_count, 1, figsize=figsize)
+    # With one panel, plt.subplots returns a single Axes instead of an array
+    axes = np.atleast_1d(axes)
+    colors = _species_colors(identified["species"])
+    for ax, wave_range in zip(axes, _panel_ranges(identified, panel_count)):
+        _plot_normalised_flux(ax, spectrum)
+        ax.set_xlim(wave_range)
+        _mark_lines_in_range(ax, identified, colors)
+    axes[-1].set_xlabel(WAVELENGTH_LABEL)
+    _plot_species_legend(axes[0], colors)
+    # The labels stand outside the axes, so the layout must make room for them
+    fig.tight_layout()
+    return fig, axes
+
+
+def _panel_ranges(identified, panel_count):
+    """Split the plotted range of the identified lines into equal consecutive ranges.
+
+    Parameters
+    ----------
+    identified : astropy.table.Table
+        Output of ``detect.identify``.
+    panel_count : int
+
+    Returns
+    -------
+    ranges : list of (float, float)
+        (start, end) of each range, Angstrom.
+    """
+    start, end = _identified_range(identified)
+    edges = np.linspace(start, end, panel_count + 1)
+    ranges = []
+    for index in range(panel_count):
+        ranges.append((edges[index], edges[index + 1]))
+    return ranges
+
+
+def _identified_range(identified):
+    """Return the range from the first to the last identified line, with margins.
+
+    Parameters
+    ----------
+    identified : astropy.table.Table
+        Output of ``detect.identify``; features with ``species == ""`` are ignored.
+
+    Returns
+    -------
+    start, end : float
+        Limits of the range, Angstrom, widened by `IDENTIFIED_MARGIN_FRACTION` of
+        its width on each side.
+    """
+    identified_waves = identified["wave"][identified["species"] != ""]
+    first_wave = np.min(identified_waves)
+    last_wave = np.max(identified_waves)
+    margin = IDENTIFIED_MARGIN_FRACTION * (last_wave - first_wave)
+    return first_wave - margin, last_wave + margin
+
+
+def _mark_lines_in_range(ax, identified, colors):
+    """Mark the features of `identified` that fall within the x range of `ax`.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Its x limits must already be set.
+    identified : astropy.table.Table
+        Output of ``detect.identify``.
+    colors : dict
+        Output of ``_species_colors``.
+    """
+    in_range = _features_in_range(ax, identified)
+    for feature in in_range:
+        color = colors[feature["species"]]
+        ax.axvline(feature["wave"], ymin=TICK_BOTTOM, ymax=1, color=color)
+    labelled = in_range[in_range["species"] != ""]
+    label_waves = _label_positions(labelled["wave"], _label_separation(ax))
+    for feature, label_wave in zip(labelled, label_waves):
+        _draw_label(ax, feature, label_wave, colors[feature["species"]])
+
+
+def _features_in_range(ax, identified):
+    """Features of `identified` within the x range of `ax`, sorted by wavelength.
+
+    Outside the range, their labels would still be drawn above the axes.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+    identified : astropy.table.Table
+
+    Returns
+    -------
+    in_range : astropy.table.Table
+        A copy.
+    """
+    wave_min, wave_max = ax.get_xlim()
+    inside = (identified["wave"] >= wave_min) & (identified["wave"] <= wave_max)
+    in_range = identified[inside]
+    in_range.sort("wave")
+    return in_range
+
+
+def _label_separation(ax):
+    """Minimum distance between two label centres on `ax`, Angstrom.
+
+    The labels are rotated, so their width on the page is the font size.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Its x limits must already be set.
+
+    Returns
+    -------
+    separation : float
+    """
+    axes_width_inches = ax.get_position().width * ax.figure.get_figwidth()
+    wave_min, wave_max = ax.get_xlim()
+    separation_inches = LABEL_FONT_SIZE * LABEL_SPACING / POINTS_PER_INCH
+    return separation_inches * (wave_max - wave_min) / axes_width_inches
+
+
+def _label_positions(waves, separation):
+    """Label positions at least `separation` apart, each group centred on its line.
+
+    Lines closer than `separation` form a group whose labels are spread evenly
+    around the middle line of the group (the mean of the middle two if the
+    group is even). Groups that then overlap are merged, until none do.
+
+    Parameters
+    ----------
+    waves : array
+        Line wavelengths, sorted, Angstrom.
+    separation : float
+        Minimum distance between two labels, Angstrom.
+
+    Returns
+    -------
+    positions : list of float
+        Label wavelength of each line, in the order of `waves`.
+    """
+    groups = [[wave] for wave in waves]
+    index = 0
+    while index < len(groups) - 1:
+        left = _spread_group(groups[index], separation)
+        right = _spread_group(groups[index + 1], separation)
+        if right[0] - left[-1] < separation:
+            groups[index] = groups[index] + groups.pop(index + 1)
+            # The merged group is wider and may now overlap the one before
+            index = max(index - 1, 0)
+        else:
+            index += 1
+    positions = []
+    for group in groups:
+        positions += _spread_group(group, separation)
+    return positions
+
+
+def _spread_group(group, separation):
+    """Labels of one group, `separation` apart and centred on its middle line.
+
+    Parameters
+    ----------
+    group : list of float
+        Line wavelengths, sorted, Angstrom.
+    separation : float
+        Angstrom.
+
+    Returns
+    -------
+    positions : list of float
+    """
+    count = len(group)
+    middle = (group[(count - 1) // 2] + group[count // 2]) / 2
+    positions = []
+    for index in range(count):
+        positions.append(middle + (index - (count - 1) / 2) * separation)
+    return positions
+
+
+def _species_colors(species_column):
+    """One color per identified species, grey for the unidentified ones.
+
+    Parameters
+    ----------
+    species_column : astropy.table.Column
+        ``species`` column of ``detect.identify``; "" when unidentified.
+
+    Returns
+    -------
+    colors : dict
+        {species: color}, with the key "" for unidentified features.
+    """
+    colors = {"": UNIDENTIFIED_COLOR}
+    identified_species = sorted(set(species_column) - {""})
+    for index, species in enumerate(identified_species):
+        colors[species] = SPECIES_COLORS[index % len(SPECIES_COLORS)]
+    return colors
+
+
+def _draw_label(ax, feature, label_wave, color):
+    """Write the line name of a feature at `label_wave`, with a leader to its tick.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+    feature : astropy.table.Row
+        One row of ``detect.identify``.
+    label_wave : float
+        Position of the label, Angstrom; differs from ``feature["wave"]`` when
+        the label was moved aside for its neighbours.
+    color : str
+    """
+    # x in data units (wavelength), y in axes fractions
+    ax.plot(
+        [feature["wave"], label_wave],
+        [1, LEADER_TOP],
+        color=color,
+        linewidth=CENTRE_LINE_WIDTH,
+        transform=ax.get_xaxis_transform(),
+        clip_on=False,
+    )
+    ax.text(
+        label_wave,
+        LABEL_HEIGHT,
+        feature["line"],
+        transform=ax.get_xaxis_transform(),
+        rotation=90,
+        ha="center",
+        va="bottom",
+        fontsize=LABEL_FONT_SIZE,
+        color=color,
+    )
+
+
+def _plot_species_legend(ax, colors):
+    """Replace the legend by one entry per species (ticks have none of their own).
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+    colors : dict
+        Output of ``_species_colors``.
+    """
+    for species, color in colors.items():
+        ax.plot([], [], color=color, label=species or "Unidentified")
+    ax.legend(loc="center left", bbox_to_anchor=LEGEND_OUTSIDE_RIGHT)
 
 
 # --- Curve of growth ------------------------------------------------------------------

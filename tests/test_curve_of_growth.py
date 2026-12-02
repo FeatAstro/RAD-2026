@@ -5,6 +5,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import numpy as np
+import pytest
 from astropy.table import Table
 
 from spectral_diag.curve_of_growth import fit_cog, measured_ews, theoretical_ew
@@ -42,6 +43,14 @@ def test_measured_ews_keeps_only_the_species():
     ews = measured_ews(identified_table(), "SII")
     expected_names = [line.name for line in get_lines("SII")]
     assert sorted(ews) == sorted(expected_names)
+
+
+def test_measured_ews_rejects_a_line_in_two_features():
+    identified = identified_table()
+    # The same S II line again, as a second velocity component would give
+    identified.add_row(identified[0])
+    with pytest.raises(ValueError, match="several features"):
+        measured_ews(identified, "SII")
 
 
 def test_fit_on_measured_ews_recovers_true_values():

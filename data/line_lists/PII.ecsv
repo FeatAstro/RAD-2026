@@ -1,0 +1,21 @@
+# %ECSV 1.0
+# ---
+# datatype:
+# - {name: wave, datatype: float64}
+# - {name: f, datatype: float64}
+# - {name: gamma, datatype: float64}
+# - {name: e_low, datatype: float64}
+# - {name: electric_dipole, datatype: bool}
+# - {name: multiplet_total, datatype: bool}
+# meta: !!omap
+# - {source: 'Cashman et al. 2017, ApJS 230, 8, Table 1 (Ritz vacuum wavelengths, f). gamma is the lower bound A_ul of the line itself,
+#     computed from f: Cashman gives no damping constants.'}
+# schema: astropy-2.0
+wave f gamma e_low electric_dipole multiplet_total
+961.041 1.86 4477480380.050314 0.0 True False
+963.801 0.0127 30397198.183781542 0.0 True False
+972.779 0.052 122174212.83306931 0.0 True False
+1124.945 0.00228 4005685.4846115736 0.0 True False
+1152.818 0.253 423256467.09671354 0.0 True False
+1301.874 0.0211 27678919.149548642 0.0 True False
+1532.533 0.00701 6635947.28316691 0.0 True False

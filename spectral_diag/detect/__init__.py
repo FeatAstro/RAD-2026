@@ -18,7 +18,8 @@ Work_split.pdf.
                     positive for absorption and for emission
         ew_err      1-sigma uncertainty on `ew`, Angstrom; includes the
                     continuum error if `spectrum.continuum_error` is set
-        snr         detection significance, ew / ew_err
+        snr         ew / ew_err (not the detection significance, which
+                    `threshold` applies to)
 
 - identify(features, spectrum, species, settings=CombSettings())   [Gael]
     One "comb" per species (its lines, fixed wavelength ratios), tried

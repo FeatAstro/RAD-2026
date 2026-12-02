@@ -21,6 +21,14 @@ KERNEL_HALF_WIDTH_IN_SIGMAS = 4.0
 # lines. Calibrated on 300 synthetic spectra at SNR 50 (tests/test_detect.py):
 # 1% of broad lines wrongly split, 85% of weak pairs 2.5 FWHM apart separated
 MIN_SPLIT_DIP = 3.5
+# Normalised flux that the valley between two absorption lines must reach for
+# them to be separate: a Rayleigh-like valley at 80% of the depth of a black
+# core. Inside saturated troughs the significance dips by >MIN_SPLIT_DIP from
+# changes of the error alone. On STIS 3C 273, such cuts sit at F <= 0.07 and
+# those between resolved components at F >= 0.29; nearly black blends of two
+# components (F = 0.10-0.16, N I 1199.5) are joined, as their EWs cannot be
+# shared out by a cut
+MIN_VALLEY_FLUX = 0.2
 
 
 def relative_signal(spectrum, sign):
@@ -210,6 +218,32 @@ def split_blends(significance, window, threshold):
     starts = [window.start] + cuts
     stops = cuts + [window.stop]
     return [slice(start, stop) for start, stop in zip(starts, stops)]
+
+
+def join_saturated_parts(parts, normalised_flux):
+    """Join adjacent parts of a split window whose cut lies in a black core.
+
+    Parameters
+    ----------
+    parts : list of slice
+        From `split_blends`: adjacent, in increasing wavelength.
+    normalised_flux : array
+        Flux / continuum of the whole spectrum (NaN where there is no
+        continuum, which keeps the cut).
+
+    Returns
+    -------
+    joined : list of slice
+        Covering the same pixels as `parts`; a cut is kept only where the
+        flux recovers to at least MIN_VALLEY_FLUX.
+    """
+    joined = [parts[0]]
+    for part in parts[1:]:
+        if normalised_flux[part.start] < MIN_VALLEY_FLUX:
+            joined[-1] = slice(joined[-1].start, part.stop)
+        else:
+            joined.append(part)
+    return joined
 
 
 def _peaks_above(significance, window, level):
